@@ -8,7 +8,6 @@ from .evaluator import EvaluationError, Evaluator
 from .expr import Literal
 from .parser import Parser
 from .scanner import Scanner
-from .stmt import PrintStatement
 
 
 def format_value(value):
@@ -48,12 +47,10 @@ class JoshLang:
             evaluator = Evaluator()
             for statement in statements:
                 try:
-                    result = evaluator.evaluate(statement.expression)
+                    evaluator.execute(statement, lambda value: print(format_print_value(value)))
                 except EvaluationError as error:
                     print(error, file=sys.stderr)
                     return 70
-                if isinstance(statement, PrintStatement):
-                    print(format_print_value(result))
             return 65 if parser.errors else 0
 
         parser = Parser(tokens)

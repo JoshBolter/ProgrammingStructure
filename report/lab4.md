@@ -1,5 +1,4 @@
 # Lab 4: Statements
-# AI used for formatting
 Josh Bolter  
 CIS 343 - Structure of Programming Languages
 
@@ -145,4 +144,3 @@ I executed the unit tests from the repository root with the command above. **All
 ## Limitations
 
 This lab adds only print and expression statements. Variables, assignments, blocks, loops, and function declarations are not implemented. Lexical errors from the scanner still prevent parsing, as in previous labs; the new panic-mode recovery applies to parser syntax errors. The interactive prompt processes input a line at a time, while file input supports multiple statements and multiline expressions.
-

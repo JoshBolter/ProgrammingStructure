@@ -1,6 +1,6 @@
 import json
 
-from .expr import Binary, Expr, Grouping, Literal, Unary
+from .expr import Assign, Binary, Expr, Grouping, Literal, Unary, Variable
 
 
 class AstPrinter:
@@ -13,6 +13,10 @@ class AstPrinter:
             return self._parenthesize(expression.operator.lexeme, expression.right)
         if isinstance(expression, Grouping):
             return self._parenthesize("group", expression.expression)
+        if isinstance(expression, Variable):
+            return expression.name.lexeme
+        if isinstance(expression, Assign):
+            return self._parenthesize('assign ' + expression.name.lexeme, expression.value)
         if isinstance(expression, Literal):
             value = expression.value
             if value is None:

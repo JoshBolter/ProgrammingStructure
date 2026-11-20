@@ -1,8 +1,9 @@
 from dataclasses import dataclass
 from math import isfinite
 
-from .expr import Binary, Grouping, Literal, Unary
+from .expr import Assign, Binary, Grouping, Literal, Unary, Variable
 from .token_type import TokenType
+from .stmt import (BlockStatement, ExpressionStatement, PrintStatement, VarStatement, WhileStatement)
 
 
 @dataclass(frozen=True)
@@ -19,9 +20,57 @@ class EvaluationError(Exception):
         )
 
 
+class Environment:
+    def __init__(self, enclosing=None):
+        self.values = {}
+        self.enclosing = enclosing
+
+    def define(self, name, value):
+        self.values[name] = value
+
+    def get(self, name_token):
+        if name_token.lexeme in self.values:
+            return self.values[name_token.lexeme]
+        if self.enclosing is not None:
+            return self.enclosing.get(name_token)
+        raise EvaluationError(name_token, f"Undefined variable '{name_token.lexeme}'.")
+
+    def assign(self, name_token, value):
+        if name_token.lexeme in self.values:
+            self.values[name_token.lexeme] = value
+            return
+        if self.enclosing is not None:
+            self.enclosing.assign(name_token, value)
+            return
+        raise EvaluationError(name_token, f"Undefined variable '{name_token.lexeme}'.")
+
+
 class Evaluator:
     def __init__(self):
         self.steps: list[EvaluationStep] = []
+        self.environment = Environment()
+
+    def execute(self, statement, on_print=print):
+        if isinstance(statement, ExpressionStatement):
+            self._evaluate(statement.expression)
+        elif isinstance(statement, PrintStatement):
+            on_print(self._evaluate(statement.expression))
+        elif isinstance(statement, VarStatement):
+            value = self._evaluate(statement.initializer) if statement.initializer is not None else None
+            self.environment.define(statement.name.lexeme, value)
+        elif isinstance(statement, BlockStatement):
+            previous = self.environment
+            self.environment = Environment(previous)
+            try:
+                for child in statement.statements:
+                    self.execute(child, on_print)
+            finally:
+                self.environment = previous
+        elif isinstance(statement, WhileStatement):
+            while self._truthy(self._evaluate(statement.condition)):
+                self.execute(statement.body, on_print)
+        else:
+            raise TypeError(f"Unsupported statement: {type(statement).__name__}")
 
     def evaluate(self, expression):
         self.steps.clear()
@@ -30,6 +79,12 @@ class Evaluator:
     def _evaluate(self, expression):
         if isinstance(expression, Literal):
             return expression.value
+        if isinstance(expression, Variable):
+            return self.environment.get(expression.name)
+        if isinstance(expression, Assign):
+            value = self._evaluate(expression.value)
+            self.environment.assign(expression.name, value)
+            return value
         if isinstance(expression, Grouping):
             return self._evaluate(expression.expression)
         if isinstance(expression, Unary):
