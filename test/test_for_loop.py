@@ -1,5 +1,3 @@
-
-"""Regression tests for JoshLang for loops and existing statement behavior."""
 from contextlib import redirect_stdout, redirect_stderr
 from io import StringIO
 import unittest

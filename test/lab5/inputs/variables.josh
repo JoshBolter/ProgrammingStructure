@@ -1,0 +1,6 @@
+var greeting = "hello";
+print greeting;
+var total = 2 + 3;
+print total;
+total = total * 2;
+print total;

@@ -38,19 +38,25 @@ class Parser:
             return None
 
     def parse_statements(self):
+        return self._declarations(in_block=False)
+
+    def _declarations(self, in_block):
         statements = []
         while not self._check(TokenType.EOF):
+            if in_block and self._check(TokenType.RIGHT_BRACE):
+                break
+            start = self.current
             try:
                 statements.append(self._declaration())
             except _ParseError:
-                self._synchronize()
+                self._synchronize(start, in_block)
             except RecursionError:
                 token = self._peek()
                 self.errors.append(Diagnostic(
                     token.line, token.column,
                     "Expression is too deeply nested.", "Syntax error",
                 ))
-                self._synchronize()
+                self._synchronize(start, in_block)
         return statements
 
     def _declaration(self):
@@ -70,7 +76,9 @@ class Parser:
         if self._match(TokenType.WHILE):
             return self._while_statement()
         if self._match(TokenType.LEFT_BRACE):
-            return BlockStatement(self._block())
+            return BlockStatement(self._block(self._previous()))
+        if self._check(TokenType.RIGHT_BRACE):
+            self._fail(self._peek(), "Unexpected '}' without a matching '{'.")
         if self._match(TokenType.PRINT):
             expression = self._expression()
             self._consume(TokenType.SEMICOLON, "Expected ';' after print statement.")
@@ -82,23 +90,28 @@ class Parser:
         self._consume(TokenType.SEMICOLON, "Expected ';' after expression.")
         return ExpressionStatement(expression)
 
-    def _block(self):
-        statements = []
-        while not self._check(TokenType.RIGHT_BRACE) and not self._check(TokenType.EOF):
-            statements.append(self._declaration())
-        self._consume(TokenType.RIGHT_BRACE, "Expected '}' after block.")
+    def _block(self, opening):
+        statements = self._declarations(in_block=True)
+        self._consume(
+            TokenType.RIGHT_BRACE,
+            f"Expected '}}' to close '{{' from line {opening.line}, "
+            f"column {opening.column}.",
+        )
         return statements
 
     def _while_statement(self):
         self._consume(TokenType.LEFT_PAREN, "Expected '(' after 'while'.")
         condition = self._expression()
         self._consume(TokenType.RIGHT_PAREN, "Expected ')' after while condition.")
-        return WhileStatement(condition, self._statement())
+        error_count = len(self.errors)
+        body = self._statement()
+        if len(self.errors) != error_count:
+            raise _ParseError()
+        return WhileStatement(condition, body)
 
     def _for_statement(self):
-
-
         self._consume(TokenType.LEFT_PAREN, "Expected '(' after 'for'.")
+        header_start = self.current
         try:
             if self._match(TokenType.SEMICOLON):
                 initializer = None
@@ -117,13 +130,12 @@ class Parser:
                 increment = self._expression()
             self._consume(TokenType.RIGHT_PAREN, "Expected ')' after for-loop clauses.")
         except _ParseError:
-
-
-            self._discard_invalid_for()
+            self._discard_invalid_for(header_start)
             raise
+        error_count = len(self.errors)
         body = self._statement()
-
-
+        if len(self.errors) != error_count:
+            raise _ParseError()
         if increment is not None:
             body = BlockStatement([body, ExpressionStatement(increment)])
         if condition is None:
@@ -133,17 +145,22 @@ class Parser:
             body = BlockStatement([initializer, body])
         return body
 
-    def _discard_invalid_for(self):
+    def _discard_invalid_for(self, header_start):
         depth = 1
+        for token in self.tokens[header_start:self.current]:
+            if token.type == TokenType.LEFT_PAREN:
+                depth += 1
+            elif token.type == TokenType.RIGHT_PAREN:
+                depth -= 1
         while depth and not self._check(TokenType.EOF):
             token = self._peek()
+            if token.type in {TokenType.LEFT_BRACE, TokenType.RIGHT_BRACE}:
+                break
             self.current += 1
             if token.type == TokenType.LEFT_PAREN:
                 depth += 1
             elif token.type == TokenType.RIGHT_PAREN:
                 depth -= 1
-
-
         if self._match(TokenType.LEFT_BRACE):
             depth = 1
             while depth and not self._check(TokenType.EOF):
@@ -155,6 +172,8 @@ class Parser:
                     depth -= 1
         else:
             while not self._check(TokenType.EOF):
+                if self._check(TokenType.RIGHT_BRACE):
+                    return
                 if self._match(TokenType.SEMICOLON):
                     break
                 self.current += 1
@@ -164,11 +183,21 @@ class Parser:
             return self._previous()
         self._fail(self._peek(), message)
 
-    def _synchronize(self):
+    def _synchronize(self, start, in_block):
+        if self._check(TokenType.EOF):
+            return
+        if self._check(TokenType.RIGHT_BRACE):
+            if not in_block and self.current == start:
+                self.current += 1
+            return
+        if self.current == start:
+            self.current += 1
         if self._check(TokenType.SEMICOLON):
             self.current += 1
             return
         while not self._check(TokenType.EOF):
+            if self._check(TokenType.RIGHT_BRACE):
+                return
             if self.current > 0 and self._previous().type == TokenType.SEMICOLON:
                 return
             if self._peek().type in {

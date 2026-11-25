@@ -25,6 +25,7 @@ class JoshLang:
         self.evaluate = evaluate or trace
         self.trace = trace
         self.run_statements = run_statements
+        self.evaluator = Evaluator()
 
     def run(self, source):
         scanner = Scanner(source)
@@ -44,10 +45,11 @@ class JoshLang:
             parser = Parser(tokens)
             statements = parser.parse_statements()
             self.report(parser.errors)
-            evaluator = Evaluator()
             for statement in statements:
                 try:
-                    evaluator.execute(statement, lambda value: print(format_print_value(value)))
+                    self.evaluator.execute(
+                        statement, lambda value: print(format_print_value(value))
+                    )
                 except EvaluationError as error:
                     print(error, file=sys.stderr)
                     return 70
@@ -60,14 +62,13 @@ class JoshLang:
             return 65
 
         if self.evaluate:
-            evaluator = Evaluator()
             try:
-                result = evaluator.evaluate(expression)
+                result = self.evaluator.evaluate(expression)
             except EvaluationError as error:
                 print(error, file=sys.stderr)
                 return 70
             if self.trace:
-                for index, step in enumerate(evaluator.steps, start=1):
+                for index, step in enumerate(self.evaluator.steps, start=1):
                     values = [format_value(value) for value in step.operands]
                     if len(values) == 1:
                         operation = f"{step.operator}{values[0]}"
@@ -141,7 +142,7 @@ def main(argv=None):
     )
     mode.add_argument(
         "--run", action="store_true",
-        help="execute print and expression statements for Lab 4"
+        help="execute statements, variables, blocks, and loops"
     )
     arguments.add_argument("file", nargs="?", help="UTF-8 source file")
     options = arguments.parse_args(argv)
