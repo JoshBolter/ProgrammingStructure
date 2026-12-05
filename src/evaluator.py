@@ -3,6 +3,8 @@ from math import isfinite
 
 from .expr import Assign, Binary, Grouping, Literal, Unary, Variable
 from .token_type import TokenType
+from .expr import Logical
+from .stmt import BreakStatement, IfStatement
 from .stmt import (BlockStatement, ExpressionStatement, PrintStatement, VarStatement, WhileStatement)
 
 
@@ -18,6 +20,11 @@ class EvaluationError(Exception):
         super().__init__(
             f"[line {operator.line}, column {operator.column}] Runtime error: {message}"
         )
+
+
+class _BreakSignal(Exception):
+    pass
+
 
 
 class Environment:
@@ -66,9 +73,19 @@ class Evaluator:
                     self.execute(child, on_print)
             finally:
                 self.environment = previous
+        elif isinstance(statement, IfStatement):
+            if self._truthy(self._evaluate(statement.condition)):
+                self.execute(statement.then_branch, on_print)
+            elif statement.else_branch is not None:
+                self.execute(statement.else_branch, on_print)
+        elif isinstance(statement, BreakStatement):
+            raise _BreakSignal()
         elif isinstance(statement, WhileStatement):
             while self._truthy(self._evaluate(statement.condition)):
-                self.execute(statement.body, on_print)
+                try:
+                    self.execute(statement.body, on_print)
+                except _BreakSignal:
+                    break
         else:
             raise TypeError(f"Unsupported statement: {type(statement).__name__}")
 
@@ -98,6 +115,16 @@ class Evaluator:
                 raise EvaluationError(operator, "Unsupported unary operator.")
             self._record(operator, (right,), result)
             return result
+        if isinstance(expression, Logical):
+            left = self._evaluate(expression.left)
+            truthy = self._truthy(left)
+            if (expression.operator.type == TokenType.OR and truthy or
+                    expression.operator.type == TokenType.AND and not truthy):
+                self._record(expression.operator, (left,), left)
+                return left
+            right = self._evaluate(expression.right)
+            self._record(expression.operator, (left, right), right)
+            return right
         if isinstance(expression, Binary):
             left = self._evaluate(expression.left)
             right = self._evaluate(expression.right)

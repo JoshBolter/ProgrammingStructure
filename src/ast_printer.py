@@ -1,11 +1,12 @@
 import json
 
 from .expr import Assign, Binary, Expr, Grouping, Literal, Unary, Variable
+from .expr import Logical
 
 
 class AstPrinter:
     def print(self, expression: Expr) -> str:
-        if isinstance(expression, Binary):
+        if isinstance(expression, (Binary, Logical)):
             return self._parenthesize(
                 expression.operator.lexeme, expression.left, expression.right
             )

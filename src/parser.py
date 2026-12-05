@@ -1,6 +1,8 @@
 from .errors import Diagnostic
 from .expr import Assign, Binary, Grouping, Literal, Unary, Variable
 from .token_type import TokenType
+from .expr import Logical
+from .stmt import BreakStatement, IfStatement
 from .stmt import (
     BlockStatement, ExpressionStatement, PrintStatement, VarStatement, WhileStatement
 )
@@ -15,6 +17,7 @@ class Parser:
         self.tokens = tokens
         self.current = 0
         self.errors = []
+        self.loop_depth = 0
 
     def parse(self):
         try:
@@ -40,6 +43,7 @@ class Parser:
     def parse_statements(self):
         statements = []
         while not self._check(TokenType.EOF):
+            start = self.current
             try:
                 statements.append(self._declaration())
             except _ParseError:
@@ -51,6 +55,8 @@ class Parser:
                     "Expression is too deeply nested.", "Syntax error",
                 ))
                 self._synchronize()
+            if self.current == start:
+                self.current += 1
         return statements
 
     def _declaration(self):
@@ -65,6 +71,12 @@ class Parser:
         return VarStatement(name, initializer)
 
     def _statement(self):
+        if self._match(TokenType.IF):
+            return self._if_statement()
+        if self._match(TokenType.BREAK):
+            return self._break_statement()
+        if self._check(TokenType.VAR):
+            self._fail(self._peek(), "Variable declarations require braces in a statement body.")
         if self._match(TokenType.FOR):
             return self._for_statement()
         if self._match(TokenType.WHILE):
@@ -89,11 +101,33 @@ class Parser:
         self._consume(TokenType.RIGHT_BRACE, "Expected '}' after block.")
         return statements
 
+    def _if_statement(self):
+        self._consume(TokenType.LEFT_PAREN, "Expected '(' after 'if'.")
+        condition = self._expression()
+        self._consume(TokenType.RIGHT_PAREN, "Expected ')' after if condition.")
+        then_branch = self._statement()
+        else_branch = self._statement() if self._match(TokenType.ELSE) else None
+        return IfStatement(condition, then_branch, else_branch)
+
+    def _break_statement(self):
+        keyword = self._previous()
+        if self.loop_depth == 0:
+            self._fail(keyword, "Cannot use 'break' outside a loop.")
+        self._consume(TokenType.SEMICOLON, "Expected ';' after 'break'.")
+        return BreakStatement()
+
+    def _loop_body(self):
+        self.loop_depth += 1
+        try:
+            return self._statement()
+        finally:
+            self.loop_depth -= 1
+
     def _while_statement(self):
         self._consume(TokenType.LEFT_PAREN, "Expected '(' after 'while'.")
         condition = self._expression()
         self._consume(TokenType.RIGHT_PAREN, "Expected ')' after while condition.")
-        return WhileStatement(condition, self._statement())
+        return WhileStatement(condition, self._loop_body())
 
     def _for_statement(self):
 
@@ -121,7 +155,7 @@ class Parser:
 
             self._discard_invalid_for()
             raise
-        body = self._statement()
+        body = self._loop_body()
 
 
         if increment is not None:
@@ -177,6 +211,7 @@ class Parser:
                 TokenType.LEFT_PAREN, TokenType.LEFT_BRACE,
                 TokenType.BANG, TokenType.MINUS, TokenType.IDENTIFIER,
                 TokenType.VAR, TokenType.WHILE, TokenType.FOR,
+                TokenType.IF, TokenType.BREAK,
             }:
                 return
             self.current += 1
@@ -185,13 +220,29 @@ class Parser:
         return self._assignment()
 
     def _assignment(self):
-        expression = self._equality()
+        expression = self._or()
         if self._match(TokenType.EQUAL):
             operator = self._previous()
             value = self._assignment()
             if isinstance(expression, Variable):
                 return Assign(expression.name, value)
             self._fail(operator, 'Invalid assignment target.')
+        return expression
+
+    def _or(self):
+        expression = self._and()
+        while self._match(TokenType.OR):
+            operator = self._previous()
+            self._require_operand(operator)
+            expression = Logical(expression, operator, self._and())
+        return expression
+
+    def _and(self):
+        expression = self._equality()
+        while self._match(TokenType.AND):
+            operator = self._previous()
+            self._require_operand(operator)
+            expression = Logical(expression, operator, self._equality())
         return expression
 
     def _equality(self):
@@ -260,6 +311,7 @@ class Parser:
         if token.type in {
             TokenType.PLUS, TokenType.SLASH, TokenType.STAR, TokenType.PERCENT,
             TokenType.EQUAL_EQUAL, TokenType.BANG_EQUAL, TokenType.GREATER,
+            TokenType.AND, TokenType.OR,
             TokenType.GREATER_EQUAL, TokenType.LESS, TokenType.LESS_EQUAL,
         }:
             self._fail(token, f"Missing left operand before {token.lexeme!r}.")

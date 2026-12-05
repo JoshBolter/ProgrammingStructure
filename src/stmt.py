@@ -33,3 +33,15 @@ class BlockStatement(Stmt):
 class WhileStatement(Stmt):
     condition: Expr
     body: Stmt
+
+
+@dataclass(frozen=True)
+class IfStatement(Stmt):
+    condition: Expr
+    then_branch: Stmt
+    else_branch: Stmt | None
+
+
+@dataclass(frozen=True)
+class BreakStatement(Stmt):
+    pass

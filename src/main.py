@@ -44,6 +44,8 @@ class JoshLang:
             parser = Parser(tokens)
             statements = parser.parse_statements()
             self.report(parser.errors)
+            if parser.errors:
+                return 65
             evaluator = Evaluator()
             for statement in statements:
                 try:
@@ -69,7 +71,9 @@ class JoshLang:
             if self.trace:
                 for index, step in enumerate(evaluator.steps, start=1):
                     values = [format_value(value) for value in step.operands]
-                    if len(values) == 1:
+                    if len(values) == 1 and step.operator in ("and", "or"):
+                        operation = f"{values[0]} {step.operator} (skipped)"
+                    elif len(values) == 1:
                         operation = f"{step.operator}{values[0]}"
                     else:
                         operation = f"{values[0]} {step.operator} {values[1]}"
@@ -141,7 +145,7 @@ def main(argv=None):
     )
     mode.add_argument(
         "--run", action="store_true",
-        help="execute print and expression statements for Lab 4"
+        help="execute statements, including control flow"
     )
     arguments.add_argument("file", nargs="?", help="UTF-8 source file")
     options = arguments.parse_args(argv)

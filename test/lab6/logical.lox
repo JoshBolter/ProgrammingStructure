@@ -1,0 +1,12 @@
+print true or false and false;
+print (true or false) and false;
+print false and (1 / 0);
+print true or (1 / 0);
+print nil or "fallback";
+print 0 and "skipped";
+var n = 0;
+true or (n = 1);
+false and (n = 2);
+print n;
+false or (n = 3);
+print n;

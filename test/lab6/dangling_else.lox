@@ -1,0 +1,6 @@
+if (true)
+    if (false) print "inner true";
+    else print "inner else";
+if (false) {
+    if (true) print "inner true";
+} else print "outer else";
