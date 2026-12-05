@@ -1,0 +1,10 @@
+var a = "global";
+{
+  var a = "outer";
+  {
+    a = "changed";
+    print a;
+  }
+  print a;
+}
+print a;

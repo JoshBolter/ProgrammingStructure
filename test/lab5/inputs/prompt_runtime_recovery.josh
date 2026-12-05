@@ -1,0 +1,4 @@
+var a = "global";
+{ var a = "local"; { var hidden = "secret"; print missing; } }
+print a;
+print hidden;

@@ -1,0 +1,11 @@
+var a = "global";
+{
+  var a = "outer";
+  {
+    var a = "inner";
+    1 = 2;
+    print a;
+  }
+  print a;
+}
+print a;

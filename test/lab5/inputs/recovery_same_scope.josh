@@ -1,0 +1,9 @@
+var a = "global";
+{
+  var a = "local";
+  var broken = ;
+  print a;
+  a = "changed";
+  print a;
+}
+print a;

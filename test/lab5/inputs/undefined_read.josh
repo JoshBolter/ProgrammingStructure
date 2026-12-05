@@ -1,0 +1,2 @@
+print future;
+var future = 1;
