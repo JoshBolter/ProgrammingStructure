@@ -10,6 +10,13 @@ class Expr:
 
 
 @dataclass(frozen=True)
+class Call(Expr):
+    callee: Expr
+    paren: Token
+    arguments: list[Expr]
+
+
+@dataclass(frozen=True)
 class Literal(Expr):
     value: object
 

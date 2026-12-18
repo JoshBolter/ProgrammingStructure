@@ -9,6 +9,19 @@ class Stmt:
 
 
 @dataclass(frozen=True)
+class FunctionStatement(Stmt):
+    name: Token
+    params: list[Token]
+    body: list[Stmt]
+
+
+@dataclass(frozen=True)
+class ReturnStatement(Stmt):
+    keyword: Token
+    value: Expr | None
+
+
+@dataclass(frozen=True)
 class ExpressionStatement(Stmt):
     expression: Expr
 

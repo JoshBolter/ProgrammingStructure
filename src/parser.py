@@ -1,8 +1,8 @@
 from .errors import Diagnostic
-from .expr import Assign, Binary, Grouping, Literal, Unary, Variable
+from .expr import Call, Assign, Binary, Grouping, Literal, Unary, Variable
 from .token_type import TokenType
 from .expr import Logical
-from .stmt import BreakStatement, IfStatement
+from .stmt import BreakStatement, IfStatement, FunctionStatement, ReturnStatement
 from .stmt import (
     BlockStatement, ExpressionStatement, PrintStatement, VarStatement, WhileStatement
 )
@@ -18,6 +18,7 @@ class Parser:
         self.current = 0
         self.errors = []
         self.loop_depth = 0
+        self.function_depth = 0
 
     def parse(self):
         try:
@@ -60,9 +61,43 @@ class Parser:
         return statements
 
     def _declaration(self):
+        if self._match(TokenType.FUN):
+            return self._function_declaration()
         if self._match(TokenType.VAR):
             return self._var_declaration()
         return self._statement()
+
+    def _function_declaration(self):
+        name = self._consume(TokenType.IDENTIFIER, "Expected function name.")
+        self._consume(TokenType.LEFT_PAREN, "Expected '(' after function name.")
+        params = []
+        if not self._check(TokenType.RIGHT_PAREN):
+            while True:
+                param = self._consume(TokenType.IDENTIFIER, "Expected parameter name.")
+                if any(p.lexeme == param.lexeme for p in params):
+                    self._fail(param, "Duplicate parameter.")
+                params.append(param)
+                if not self._match(TokenType.COMMA):
+                    break
+        self._consume(TokenType.RIGHT_PAREN, "Expected ')' after parameters.")
+        self._consume(TokenType.LEFT_BRACE, "Expected '{' before function body.")
+        previous_loop_depth = self.loop_depth
+        self.loop_depth = 0
+        self.function_depth += 1
+        try:
+            body = self._block()
+        finally:
+            self.loop_depth = previous_loop_depth
+            self.function_depth -= 1
+        return FunctionStatement(name, params, body)
+
+    def _return_statement(self):
+        keyword = self._previous()
+        if self.function_depth == 0:
+            self._fail(keyword, "Cannot return outside a function.")
+        value = None if self._check(TokenType.SEMICOLON) else self._expression()
+        self._consume(TokenType.SEMICOLON, "Expected ';' after return value.")
+        return ReturnStatement(keyword, value)
 
     def _var_declaration(self):
         name = self._consume(TokenType.IDENTIFIER, 'Expected a variable name.')
@@ -71,6 +106,8 @@ class Parser:
         return VarStatement(name, initializer)
 
     def _statement(self):
+        if self._match(TokenType.RETURN):
+            return self._return_statement()
         if self._match(TokenType.IF):
             return self._if_statement()
         if self._match(TokenType.BREAK):
@@ -211,7 +248,7 @@ class Parser:
                 TokenType.LEFT_PAREN, TokenType.LEFT_BRACE,
                 TokenType.BANG, TokenType.MINUS, TokenType.IDENTIFIER,
                 TokenType.VAR, TokenType.WHILE, TokenType.FOR,
-                TokenType.IF, TokenType.BREAK,
+                TokenType.IF, TokenType.BREAK, TokenType.FUN, TokenType.RETURN,
             }:
                 return
             self.current += 1
@@ -277,7 +314,20 @@ class Parser:
             operator = self._previous()
             self._require_operand(operator)
             return Unary(operator, self._unary())
-        return self._primary()
+        return self._call()
+
+    def _call(self):
+        expression = self._primary()
+        while self._match(TokenType.LEFT_PAREN):
+            arguments = []
+            if not self._check(TokenType.RIGHT_PAREN):
+                while True:
+                    arguments.append(self._expression())
+                    if not self._match(TokenType.COMMA):
+                        break
+            paren = self._consume(TokenType.RIGHT_PAREN, "Expected ')' after arguments.")
+            expression = Call(expression, paren, arguments)
+        return expression
 
     def _primary(self):
         if self._match(TokenType.FALSE):

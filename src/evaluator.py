@@ -1,10 +1,10 @@
 from dataclasses import dataclass
 from math import isfinite
 
-from .expr import Assign, Binary, Grouping, Literal, Unary, Variable
+from .expr import Call, Assign, Binary, Grouping, Literal, Unary, Variable
 from .token_type import TokenType
 from .expr import Logical
-from .stmt import BreakStatement, IfStatement
+from .stmt import BreakStatement, IfStatement, FunctionStatement, ReturnStatement
 from .stmt import (BlockStatement, ExpressionStatement, PrintStatement, VarStatement, WhileStatement)
 
 
@@ -24,6 +24,53 @@ class EvaluationError(Exception):
 
 class _BreakSignal(Exception):
     pass
+
+
+class _ReturnSignal(Exception):
+    def __init__(self, value):
+        self.value = value
+
+
+@dataclass
+class JoshFunction:
+    declaration: FunctionStatement
+    closure: object
+
+    @property
+    def arity(self):
+        return len(self.declaration.params)
+
+    def call(self, evaluator, arguments, token):
+        previous = evaluator.environment
+        evaluator.environment = Environment(self.closure)
+        for param, value in zip(self.declaration.params, arguments):
+            evaluator.environment.define(param.lexeme, value)
+        try:
+            for statement in self.declaration.body:
+                evaluator.execute(statement, evaluator._on_print)
+        except _ReturnSignal as signal:
+            return signal.value
+        finally:
+            evaluator.environment = previous
+        return None
+
+
+@dataclass
+class NativeFunction:
+    arity: int
+    implementation: object
+
+    def call(self, evaluator, arguments, token):
+        return self.implementation(arguments, token)
+
+
+def _is_integer(arguments, token):
+    value = arguments[0]
+    return type(value) in (int, float) and isfinite(value) and value % 1 == 0
+
+
+def _raise_error(arguments, token):
+    raise EvaluationError(token, str(arguments[0]))
 
 
 
@@ -56,9 +103,18 @@ class Evaluator:
     def __init__(self):
         self.steps: list[EvaluationStep] = []
         self.environment = Environment()
+        self._on_print = print
+        self.environment.define("isInteger", NativeFunction(1, _is_integer))
+        self.environment.define("error", NativeFunction(1, _raise_error))
 
     def execute(self, statement, on_print=print):
-        if isinstance(statement, ExpressionStatement):
+        self._on_print = on_print
+        if isinstance(statement, FunctionStatement):
+            self.environment.define(statement.name.lexeme, JoshFunction(statement, self.environment))
+        elif isinstance(statement, ReturnStatement):
+            value = self._evaluate(statement.value) if statement.value is not None else None
+            raise _ReturnSignal(value)
+        elif isinstance(statement, ExpressionStatement):
             self._evaluate(statement.expression)
         elif isinstance(statement, PrintStatement):
             on_print(self._evaluate(statement.expression))
@@ -94,6 +150,15 @@ class Evaluator:
         return self._evaluate(expression)
 
     def _evaluate(self, expression):
+        if isinstance(expression, Call):
+            callee = self._evaluate(expression.callee)
+            arguments = [self._evaluate(arg) for arg in expression.arguments]
+            if not isinstance(callee, (JoshFunction, NativeFunction)):
+                raise EvaluationError(expression.paren, "Can only call functions.")
+            if len(arguments) != callee.arity:
+                raise EvaluationError(expression.paren,
+                                      f"Expected {callee.arity} arguments but got {len(arguments)}.")
+            return callee.call(self, arguments, expression.paren)
         if isinstance(expression, Literal):
             return expression.value
         if isinstance(expression, Variable):
